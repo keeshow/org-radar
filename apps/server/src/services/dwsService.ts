@@ -7,6 +7,9 @@ const DWS_TIMEOUT = 120_000;
 const MAX_BUFFER = 1024 * 1024 * 50;
 const MAX_RETRIES = 3;
 const RETRY_DELAY_MS = 3000;
+const USER_DETAIL_BATCH_SIZE = clampNumber(parseInt(process.env.ORG_RADAR_DWS_USER_BATCH_SIZE || '20', 10), 1, 20);
+const USER_DETAIL_BATCH_DELAY_MS = clampNumber(parseInt(process.env.ORG_RADAR_DWS_USER_BATCH_DELAY_MS || '10000', 10), 0, 60000);
+const DWS_CUMULATIVE_LIMIT_COOLDOWN_MS = clampNumber(parseInt(process.env.ORG_RADAR_DWS_CUMULATIVE_COOLDOWN_MS || '90000', 10), 30000, 300000);
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -39,15 +42,24 @@ export async function runDws(args: string[], retries = MAX_RETRIES): Promise<unk
           }
           throw new Error(`dws 网络超时 (code 6): ${parsed.error.message}`);
         }
+        if (parsed.error) {
+          throw createDwsBusinessError(args, parsed);
+        }
         return parsed;
       } catch (parseErr) {
         if (parseErr instanceof Error && parseErr.message.startsWith('dws 网络超时')) {
           throw parseErr;
         }
+        if (isDwsBusinessError(parseErr)) {
+          throw parseErr;
+        }
         throw new Error(`dws 返回内容不是合法 JSON。stdout 前200字符: ${stdout.slice(0, 200)}`);
       }
     } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
+      lastError = normalizeDwsError(args, err);
+      if (isNonRetriableDwsError(lastError)) {
+        throw lastError;
+      }
       if (attempt < retries) {
         console.log(`[dws retry ${attempt}/${retries}] ${args[0]} ${args[1]} - ${lastError.message.slice(0, 80)}`);
         await sleep(RETRY_DELAY_MS * attempt);
@@ -155,17 +167,12 @@ export async function fetchDeptMembers(deptId: string): Promise<string[]> {
 export async function batchGetUserDetails(userIds: string[], progress?: DwsProgressReporter): Promise<Record<string, unknown>[]> {
   if (userIds.length === 0) return [];
 
-  const batchSize = 30;
   const allResults: Record<string, unknown>[] = [];
 
-  for (let i = 0; i < userIds.length; i += batchSize) {
-    const batch = userIds.slice(i, i + batchSize);
+  for (let i = 0; i < userIds.length; i += USER_DETAIL_BATCH_SIZE) {
+    const batch = userIds.slice(i, i + USER_DETAIL_BATCH_SIZE);
     progress?.(`正在获取人员详情：${Math.min(i + batch.length, userIds.length)}/${userIds.length}`);
-    const result = await runDws([
-      'contact', 'user', 'get',
-      '--ids', batch.join(','),
-      '--format', 'json',
-    ]) as { success: boolean; result?: Record<string, unknown>[] };
+    const result = await fetchUserDetailBatch(batch) as { success: boolean; result?: Record<string, unknown>[] };
 
     if (!result.success || !Array.isArray(result.result)) {
       throw new Error(`批量获取人员详情失败：${i + 1}-${i + batch.length}`);
@@ -178,9 +185,51 @@ export async function batchGetUserDetails(userIds: string[], progress?: DwsProgr
     }
 
     allResults.push(...result.result);
+
+    if (i + USER_DETAIL_BATCH_SIZE < userIds.length && USER_DETAIL_BATCH_DELAY_MS > 0) {
+      await sleep(USER_DETAIL_BATCH_DELAY_MS);
+    }
   }
 
   return allResults;
+}
+
+async function fetchUserDetailBatch(batch: string[], cumulativeRetry = true): Promise<unknown> {
+  try {
+    return await runDws([
+      'contact', 'user', 'get',
+      '--ids', batch.join(','),
+      '--format', 'json',
+    ]);
+  } catch (err) {
+    const error = err instanceof Error ? err : new Error(String(err));
+
+    if (hasDwsErrorCode(error, 'SENSITIVE_TOOL_PARAM_EXCEEDED') && batch.length > 1) {
+      const middle = Math.ceil(batch.length / 2);
+      const left = await fetchUserDetailBatch(batch.slice(0, middle), cumulativeRetry);
+      if (USER_DETAIL_BATCH_DELAY_MS > 0) {
+        await sleep(USER_DETAIL_BATCH_DELAY_MS);
+      }
+      const right = await fetchUserDetailBatch(batch.slice(middle), cumulativeRetry);
+      return mergeUserDetailResults(left, right);
+    }
+
+    if (cumulativeRetry && hasDwsErrorCode(error, 'SENSITIVE_PARAM_CUMULATIVE_EXCEEDED')) {
+      await sleep(DWS_CUMULATIVE_LIMIT_COOLDOWN_MS);
+      return fetchUserDetailBatch(batch, false);
+    }
+
+    throw error;
+  }
+}
+
+function mergeUserDetailResults(left: unknown, right: unknown): unknown {
+  const leftResult = left as { success?: boolean; result?: Record<string, unknown>[] };
+  const rightResult = right as { success?: boolean; result?: Record<string, unknown>[] };
+  return {
+    success: Boolean(leftResult.success && rightResult.success),
+    result: [...(leftResult.result || []), ...(rightResult.result || [])],
+  };
 }
 
 export async function collectAllDeptMembers(depts: DeptInfo[], progress?: DwsProgressReporter): Promise<string[]> {
@@ -247,6 +296,68 @@ type DwsProgressReporter = (message: string) => void;
 function cleanDeptId(id: string | number | undefined): string {
   if (id === undefined || id === null) return '';
   return String(parseInt(String(id), 10));
+}
+
+function normalizeDwsError(args: string[], err: unknown): Error {
+  if (isDwsBusinessError(err)) return err;
+
+  const payload = parseDwsErrorPayload(err);
+  if (payload) return createDwsBusinessError(args, payload);
+
+  return err instanceof Error ? err : new Error(String(err));
+}
+
+function parseDwsErrorPayload(err: unknown): unknown | null {
+  const candidate = err as { stdout?: unknown; stderr?: unknown; message?: unknown };
+  const values = [candidate.stdout, candidate.stderr, candidate.message].filter((value) => typeof value === 'string') as string[];
+
+  for (const value of values) {
+    const parsed = parseJsonObject(value);
+    if (parsed) return parsed;
+
+    const jsonMatch = value.match(/\{[\s\S]*"error"[\s\S]*\}/);
+    if (jsonMatch) {
+      const matched = parseJsonObject(jsonMatch[0]);
+      if (matched) return matched;
+    }
+  }
+
+  return null;
+}
+
+function parseJsonObject(value: string): unknown | null {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
+function createDwsBusinessError(args: string[], payload: unknown): Error {
+  const errorPayload = (payload as { error?: Record<string, unknown> }).error || {};
+  const code = String(errorPayload.server_error_code || errorPayload.code || 'DWS_ERROR');
+  const message = String(errorPayload.message || 'dws 调用失败');
+  const traceId = errorPayload.trace_id ? `，trace_id=${errorPayload.trace_id}` : '';
+  const error = new Error(`dws ${args.slice(0, 3).join(' ')} 失败：${code} - ${message}${traceId}`);
+  (error as Error & { dwsCode?: string }).dwsCode = code;
+  return error;
+}
+
+function isDwsBusinessError(err: unknown): err is Error & { dwsCode: string } {
+  return err instanceof Error && typeof (err as Error & { dwsCode?: unknown }).dwsCode === 'string';
+}
+
+function isNonRetriableDwsError(err: Error): boolean {
+  return hasDwsErrorCode(err, 'SENSITIVE_TOOL_PARAM_EXCEEDED') || hasDwsErrorCode(err, 'SENSITIVE_PARAM_CUMULATIVE_EXCEEDED');
+}
+
+function hasDwsErrorCode(err: Error, code: string): boolean {
+  return (err as Error & { dwsCode?: string }).dwsCode === code || err.message.includes(code);
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.min(max, Math.max(min, value));
 }
 
 function getUserId(user: Record<string, unknown>): string {

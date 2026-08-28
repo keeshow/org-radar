@@ -11,6 +11,7 @@ import {
 import { getBusinessDepartmentCountFromTree } from './departmentGroupService.js';
 import { maybeRunSnapshotRetention } from './snapshotRetentionService.js';
 import { getPublicAppConfig } from './appConfigService.js';
+import { recordSyncFailure, recordSyncSuccess, summarizeSyncError } from './syncStatusService.js';
 
 const nowISO = () => new Date().toISOString();
 const SYNC_STAGE_TOTAL = 5;
@@ -409,6 +410,7 @@ export async function runSync(reportProgress?: SyncProgressReporter): Promise<Sy
       db.prepare(
         "INSERT OR REPLACE INTO app_meta (key, value, updated_at) VALUES ('last_sync_at', ?, ?)"
       ).run(syncedAt, now);
+      recordSyncSuccess(syncRunId, syncedAt);
 
       db.prepare(
         "INSERT OR REPLACE INTO app_meta (key, value, updated_at) VALUES ('schema_version', '1', ?)"
@@ -481,10 +483,13 @@ export async function runSync(reportProgress?: SyncProgressReporter): Promise<Sy
       isFirstSync,
     };
   } catch (err) {
-    console.error('[sync] 同步失败:', err);
+    const failedAt = nowISO();
+    const errorMessage = summarizeSyncError(err);
+    console.error('[sync] 同步失败:', errorMessage);
+    recordSyncFailure(syncRunId, err, failedAt);
     db.prepare(
       "UPDATE sync_runs SET finished_at = ?, status = 'failed', error_message = ? WHERE id = ?"
-    ).run(nowISO(), String(err), syncRunId);
+    ).run(failedAt, errorMessage, syncRunId);
     throw err;
   } finally {
     syncRunning = false;
