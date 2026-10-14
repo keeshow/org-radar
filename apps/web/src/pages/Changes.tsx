@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Filter, Search } from 'lucide-react';
 import { api } from '../api';
+import { formatChangeDescription } from '../utils/changePresentation';
 import type { ChangeEvent, Department } from '../types';
 import PersonDrawer from '../components/PersonDrawer';
 
 const types = [
   { value: '', label: '全部类型' },
-  { value: 'person_added', label: '新增' },
+  { value: 'person_added', label: '入职' },
   { value: 'person_removed', label: '离职' },
   { value: 'department_changed', label: '部门变化' },
   { value: 'title_changed', label: '职位变化' },
@@ -133,7 +134,6 @@ export default function Changes() {
 
 function TimelineEvent({ change, last, onClick }: { change: ChangeEvent; last: boolean; onClick: () => void }) {
   const visual = eventVisual(change.type);
-  const department = change.toDepartments?.[0]?.deptPath || change.fromDepartments?.[0]?.deptPath || '';
   return (
     <button type="button" onClick={onClick} className="hover-surface w-full min-h-16 px-5 py-3 flex items-start gap-3 text-left transition-colors">
       <div className="relative flex flex-col items-center self-stretch pt-1.5">
@@ -143,7 +143,7 @@ function TimelineEvent({ change, last, onClick }: { change: ChangeEvent; last: b
       <span className={`event-pill mt-0.5 ${visual.pill}`}>{visual.label}</span>
       <div className="min-w-0 flex-1">
         <p className="text-sm" style={{ color: 'var(--text-main)' }}><span className="font-medium">{change.personName}</span><span className="ml-1 muted">{visual.action}</span></p>
-        <p className="mt-1 text-xs truncate" style={{ color: 'var(--text-muted)' }}>{department || change.description}</p>
+        <p className="mt-1 text-xs truncate" style={{ color: 'var(--text-muted)' }} title={formatChangeDescription(change)}>{formatChangeDescription(change)}</p>
       </div>
       <span className="text-[11px] whitespace-nowrap mt-1" style={{ color: 'var(--text-muted)' }}>{formatTime(change.detectedAt)}</span>
     </button>
@@ -152,8 +152,8 @@ function TimelineEvent({ change, last, onClick }: { change: ChangeEvent; last: b
 
 function eventVisual(type: string) {
   const map: Record<string, { label: string; action: string; dot: string; pill: string }> = {
-    person_added: { label: '新增', action: '加入组织', dot: 'bg-[var(--success)] ring-[var(--success-soft)]', pill: 'status-success' },
-    person_removed: { label: '离职', action: '离开组织', dot: 'bg-[var(--danger)] ring-[var(--danger-soft)]', pill: 'status-danger' },
+    person_added: { label: '入职', action: '已入职', dot: 'bg-[var(--success)] ring-[var(--success-soft)]', pill: 'status-success' },
+    person_removed: { label: '离职', action: '已离职', dot: 'bg-[var(--danger)] ring-[var(--danger-soft)]', pill: 'status-danger' },
     department_changed: { label: '部门变化', action: '调整了部门', dot: 'bg-[var(--primary)] ring-[var(--primary-soft)]', pill: 'status-primary' },
     title_changed: { label: '职位变化', action: '更新了职位', dot: 'bg-[var(--warning)] ring-[var(--warning-soft)]', pill: 'status-warning' },
   };

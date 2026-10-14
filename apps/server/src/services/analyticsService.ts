@@ -536,11 +536,12 @@ function getOrganizationEventTrend(currentPersons: number, totalDepartments: num
   }
 
   const firstSnapshot = snapshots[0];
+  // The baseline already includes changes from its own sync; replay only later events.
   const changes = db.prepare(`
     SELECT detected_at, type
     FROM change_events
     WHERE type IN ('person_added', 'person_removed')
-      AND detected_at >= ?
+      AND detected_at > ?
     ORDER BY detected_at ASC, created_at ASC
   `).all(firstSnapshot.synced_at) as { detected_at: string; type: string }[];
 
@@ -603,7 +604,7 @@ function getDepartmentEventTrend(groupId: string, currentMemberCount: number): A
     SELECT *
     FROM change_events
     WHERE type IN ('person_added', 'person_removed', 'department_changed')
-      AND detected_at >= ?
+      AND detected_at > ?
     ORDER BY detected_at ASC, created_at ASC
   `).all(firstSnapshot.synced_at) as ChangeRow[];
 

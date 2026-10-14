@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { api } from '../api';
+import { formatChangeDescription } from '../utils/changePresentation';
 import type { ChangeEvent, DepartmentHealth, OrganizationHealth, Overview, SyncStatus } from '../types';
 import PersonDrawer from '../components/PersonDrawer';
 import SmoothTrendChart from '../components/SmoothTrendChart';
@@ -56,13 +57,17 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
-    if (syncStatus?.status !== 'running') return;
+    let mounted = true;
+    const wasRunning = syncStatus?.status === 'running';
     const timer = window.setInterval(async () => {
-      const status = await api.getSyncStatus();
-      setSyncStatus(status);
-      if (status.status !== 'running') load();
-    }, 2000);
-    return () => window.clearInterval(timer);
+      try {
+        const status = await api.getSyncStatus();
+        if (!mounted) return;
+        setSyncStatus(status);
+        if (wasRunning && status.status !== 'running') load();
+      } catch { /* Retry on the next poll if the server is temporarily unavailable. */ }
+    }, wasRunning ? 2000 : 9000);
+    return () => { mounted = false; window.clearInterval(timer); };
   }, [syncStatus?.status]);
 
   if (loading) return <LoadingState />;
@@ -132,7 +137,7 @@ export default function Dashboard() {
             <div className="p-5">
               <p className="section-kicker mb-3">近 30 天信号</p>
               <div className="grid grid-cols-2 gap-x-6 gap-y-5">
-                <Signal label="新增" value={health.metrics.added} icon={<UserPlus />} tone="green" />
+                <Signal label="入职" value={health.metrics.added} icon={<UserPlus />} tone="green" />
                 <Signal label="离职" value={health.metrics.removed} icon={<UserMinus />} tone="red" />
                 <Signal label="净变化" value={signed(health.metrics.netChange)} icon={<TrendingUp />} tone={health.metrics.netChange >= 0 ? 'green' : 'red'} />
                 <Signal label="部门调整" value={health.metrics.departmentChanged} icon={<Building2 />} tone="amber" />
@@ -263,7 +268,7 @@ function IntelligenceEvent({ change, last, onClick }: { change: ChangeEvent; las
           <p className="text-sm truncate" style={{ color: 'var(--text-main)' }}><span className="font-medium">{change.personName}</span> <span className="muted">{visual.action}</span></p>
           <span className="text-[11px] whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{formatEventTime(change.detectedAt)}</span>
         </div>
-        <p className="mt-1 text-xs truncate" style={{ color: 'var(--text-muted)' }}>{change.description}</p>
+        <p className="mt-1 text-xs truncate" style={{ color: 'var(--text-muted)' }} title={formatChangeDescription(change)}>{formatChangeDescription(change)}</p>
         <span className={`event-pill mt-2 ${visual.pill}`}>{visual.label}</span>
       </div>
     </button>
@@ -283,8 +288,8 @@ function departmentState(department: DepartmentHealth) {
 
 function eventVisual(type: string) {
   const map: Record<string, { label: string; action: string; dot: string; pill: string }> = {
-    person_added: { label: '新增', action: '加入组织', dot: 'bg-[var(--success)] ring-[var(--success-soft)]', pill: 'status-success' },
-    person_removed: { label: '离职', action: '离开组织', dot: 'bg-[var(--danger)] ring-[var(--danger-soft)]', pill: 'status-danger' },
+    person_added: { label: '入职', action: '已入职', dot: 'bg-[var(--success)] ring-[var(--success-soft)]', pill: 'status-success' },
+    person_removed: { label: '离职', action: '已离职', dot: 'bg-[var(--danger)] ring-[var(--danger-soft)]', pill: 'status-danger' },
     department_changed: { label: '部门变化', action: '调整了部门', dot: 'bg-[var(--primary)] ring-[var(--primary-soft)]', pill: 'status-primary' },
     title_changed: { label: '职位变化', action: '更新了职位', dot: 'bg-[var(--warning)] ring-[var(--warning-soft)]', pill: 'status-warning' },
   };

@@ -114,6 +114,7 @@ export default function Settings() {
       <SettingSection icon={<Database />} title="数据说明" description="组织雷达的数据范围与历史保留策略">
         <dl className="divide-y text-xs" style={{ borderColor: 'var(--border)' }}>
           <InfoRow label="数据来源" value="钉钉通讯录中的真实部门及成员" />
+          <InfoRow label="变化口径" value="入职 / 离职按通讯录变化识别，时间为系统首次发现该变化的时间" />
           <InfoRow label="统计范围" value="不扫描钉钉根目录人员，不包含未分配部门人员" />
           <InfoRow label="快照策略" value="有变化时保留完整快照，无变化时每天保留一张检查点" />
           <InfoRow label="历史清理" value="48 小时全量、30 天按日、一年内按月保留" />

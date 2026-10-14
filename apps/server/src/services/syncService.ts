@@ -16,7 +16,7 @@ import { recordSyncFailure, recordSyncSuccess, summarizeSyncError } from './sync
 const nowISO = () => new Date().toISOString();
 const SYNC_STAGE_TOTAL = 5;
 
-let syncRunning = false;
+let activeSyncStatus: ActiveSyncStatus | null = null;
 
 export class SyncAlreadyRunningError extends Error {
   constructor() {
@@ -26,7 +26,11 @@ export class SyncAlreadyRunningError extends Error {
 }
 
 export function isSyncRunning(): boolean {
-  return syncRunning;
+  return activeSyncStatus !== null;
+}
+
+export function getActiveSyncStatus(): ActiveSyncStatus | null {
+  return activeSyncStatus ? { ...activeSyncStatus } : null;
 }
 
 export function markInterruptedSyncRuns(): void {
@@ -40,31 +44,47 @@ export function markInterruptedSyncRuns(): void {
 }
 
 export async function runSync(reportProgress?: SyncProgressReporter): Promise<SyncResult> {
-  if (syncRunning) {
+  if (isSyncRunning()) {
     throw new SyncAlreadyRunningError();
   }
 
-  syncRunning = true;
   const db = getDb();
   const syncRunId = uuidv4();
   const startedAt = nowISO();
 
+  // Both scheduled and manual runs publish progress from the task itself.
+  activeSyncStatus = {
+    status: 'running',
+    syncRunId,
+    stageIndex: 0,
+    stageTotal: SYNC_STAGE_TOTAL,
+    stage: '准备同步',
+    message: '正在创建同步任务',
+    startedAt,
+    finishedAt: null,
+    updatedAt: startedAt,
+    errorMessage: null,
+    result: null,
+  };
+
   const report = (stageIndex: number, stage: string, message: string) => {
-    reportProgress?.({
+    const progress: SyncProgress = {
       syncRunId,
       stageIndex,
       stageTotal: SYNC_STAGE_TOTAL,
       stage,
       message,
       updatedAt: nowISO(),
-    });
+    };
+    activeSyncStatus = { ...activeSyncStatus!, ...progress };
+    reportProgress?.(progress);
   };
 
-  db.prepare(
-    `INSERT INTO sync_runs (id, started_at, status) VALUES (?, ?, 'running')`
-  ).run(syncRunId, startedAt);
-
   try {
+    db.prepare(
+      `INSERT INTO sync_runs (id, started_at, status) VALUES (?, ?, 'running')`
+    ).run(syncRunId, startedAt);
+
     report(1, '获取部门树', '正在读取钉钉部门结构');
     console.log('[sync] 获取部门树...');
     const allDepts = await fetchAllDepartments((message) => report(1, '获取部门树', message));
@@ -492,7 +512,7 @@ export async function runSync(reportProgress?: SyncProgressReporter): Promise<Sy
     ).run(failedAt, errorMessage, syncRunId);
     throw err;
   } finally {
-    syncRunning = false;
+    activeSyncStatus = null;
   }
 }
 
@@ -560,3 +580,11 @@ export interface SyncProgress {
 }
 
 export type SyncProgressReporter = (progress: SyncProgress) => void;
+
+export interface ActiveSyncStatus extends SyncProgress {
+  status: 'running';
+  startedAt: string;
+  finishedAt: null;
+  errorMessage: null;
+  result: null;
+}

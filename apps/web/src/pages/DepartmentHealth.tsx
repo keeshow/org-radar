@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Activity, ArrowDown, ArrowUp, Building2, CircleAlert, Users } from 'lucide-react';
 import { api } from '../api';
+import { formatChangeDescription } from '../utils/changePresentation';
 import type { DepartmentHealth as DepartmentHealthType, DepartmentHealthDetail } from '../types';
 import PersonDrawer from '../components/PersonDrawer';
 import SmoothTrendChart from '../components/SmoothTrendChart';
@@ -51,7 +52,7 @@ export default function DepartmentHealth() {
         <div className="grid grid-cols-2 md:grid-cols-5 divide-x divide-y md:divide-y-0" style={{ borderColor: 'var(--border)' }}>
           <SummaryMetric label="稳定部门" value={summary.stable} tone="green" />
           <SummaryMetric label="关注部门" value={summary.attention} tone={summary.attention > 0 ? 'amber' : 'default'} />
-          <SummaryMetric label="新增人员" value={summary.added} tone="green" />
+          <SummaryMetric label="入职人员" value={summary.added} tone="green" />
           <SummaryMetric label="离职人员" value={summary.removed} tone={summary.removed > 0 ? 'red' : 'default'} />
           <SummaryMetric label="部门变动" value={summary.changed} tone={summary.changed > 0 ? 'amber' : 'default'} />
         </div>
@@ -65,7 +66,7 @@ export default function DepartmentHealth() {
           <div className="overflow-x-auto">
             <div className="min-w-[720px]">
               <div className="grid grid-cols-[minmax(180px,1.5fr)_80px_72px_72px_80px_80px_90px] px-5 h-10 items-center border-b divider text-[10px] uppercase" style={{ color: 'var(--text-muted)' }}>
-                <span>部门</span><span>人数</span><span>新增</span><span>离职</span><span>净变化</span><span>调整</span><span>状态</span>
+                <span>部门</span><span>人数</span><span>入职</span><span>离职</span><span>净变化</span><span>调整</span><span>状态</span>
               </div>
               {departments.map((department) => {
                 const state = departmentState(department);
@@ -116,7 +117,7 @@ export default function DepartmentHealth() {
 
               <div className="px-5 py-4 border-b divider">
                 <div className="grid grid-cols-3 gap-3">
-                  <DetailSignal icon={<ArrowUp />} label="新增" value={detail.addedCount} tone="green" />
+                  <DetailSignal icon={<ArrowUp />} label="入职" value={detail.addedCount} tone="green" />
                   <DetailSignal icon={<ArrowDown />} label="离职" value={detail.removedCount} tone="red" />
                   <DetailSignal icon={<Activity />} label="调整" value={detail.departmentChangedCount} tone="amber" />
                 </div>
@@ -141,7 +142,7 @@ export default function DepartmentHealth() {
                     {detail.recentChanges.slice(0, 6).map((change) => (
                       <button key={change.id} onClick={() => setSelectedPerson(change.userId)} className="hover-surface w-full px-2 py-2 rounded-md text-left">
                         <div className="flex justify-between gap-2"><span className="text-xs font-medium" style={{ color: 'var(--text-main)' }}>{change.personName}</span><span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{shortDate(change.detectedAt)}</span></div>
-                        <p className="mt-0.5 text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>{change.description}</p>
+                        <p className="mt-0.5 text-[11px] truncate" style={{ color: 'var(--text-muted)' }} title={formatChangeDescription(change)}>{formatChangeDescription(change)}</p>
                       </button>
                     ))}
                   </div>

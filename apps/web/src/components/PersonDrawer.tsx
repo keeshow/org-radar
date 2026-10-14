@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Building2, Clock3, Hash, History, Mail, Phone, UserRound, X } from 'lucide-react';
 import { api } from '../api';
+import { formatChangeDescription } from '../utils/changePresentation';
 import type { PersonDetail } from '../types';
 
 const eventTone: Record<string, string> = {
@@ -13,7 +14,7 @@ const eventTone: Record<string, string> = {
 };
 
 const eventLabel: Record<string, string> = {
-  person_added: '新增',
+  person_added: '入职',
   person_removed: '离职',
   department_changed: '部门变化',
   title_changed: '职位变化',
@@ -35,7 +36,7 @@ export default function PersonDrawer({ userId, onClose, mode = 'drawer' }: { use
   }, [userId]);
 
   const content = (
-    <div className="h-full flex flex-col" style={{ background: 'var(--surface)' }}>
+    <div className="person-profile h-full flex flex-col" style={{ background: 'var(--surface)' }}>
       <div className="h-14 px-4 flex items-center justify-between border-b divider shrink-0">
         <div>
           <h2 className="section-title">人员档案</h2>
@@ -116,7 +117,7 @@ export default function PersonDrawer({ userId, onClose, mode = 'drawer' }: { use
                         <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${eventTone[change.type] || eventTone.profile_updated}`}>{eventLabel[change.type] || '变化'}</span>
                         <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{formatDate(change.detectedAt)}</span>
                       </div>
-                      <p className="mt-1 text-xs leading-5 muted">{change.description}</p>
+                      <p className="mt-1 text-xs leading-5 muted" title={formatChangeDescription(change)}>{formatChangeDescription(change)}</p>
                     </div>
                   ))}
                 </div>

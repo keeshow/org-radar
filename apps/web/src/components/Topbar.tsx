@@ -8,7 +8,7 @@ const pageMeta: Record<string, { title: string; description: string }> = {
   '/': { title: '组织情报总览', description: '观察公司人员变化、稳定性与组织风险' },
   '/contacts': { title: '组织通讯录', description: '按组织结构浏览成员与历史档案' },
   '/department-health': { title: '部门健康', description: '识别部门流失、扩张与调整风险' },
-  '/changes': { title: '组织变化记录', description: '追踪新增、离职、调岗与职位变化' },
+  '/changes': { title: '组织变化记录', description: '追踪入职、离职、调岗与职位变化' },
   '/reports': { title: '组织报告', description: '生成面向管理层的周期摘要' },
   '/settings': { title: '系统设置', description: '配置同步策略与界面偏好' },
 };

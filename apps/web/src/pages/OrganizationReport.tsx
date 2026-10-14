@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Clipboard, FileText, TriangleAlert } from 'lucide-react';
 import { api } from '../api';
+import { formatChangeDescription } from '../utils/changePresentation';
 import type { ChangeEvent, OrganizationReport as OrganizationReportType } from '../types';
 import PersonDrawer from '../components/PersonDrawer';
 
@@ -60,7 +61,7 @@ export default function OrganizationReport() {
             <div className="grid grid-cols-2 lg:grid-cols-6 divide-x divide-y lg:divide-y-0" style={{ borderColor: 'var(--border)' }}>
               <ReportMetric label="当前人数" value={report.summary.currentPersons} />
               <ReportMetric label="一级部门" value={report.summary.currentDepartments} />
-              <ReportMetric label="新增" value={`+${report.summary.added}`} tone="green" />
+              <ReportMetric label="入职" value={`+${report.summary.added}`} tone="green" />
               <ReportMetric label="离职" value={`-${report.summary.removed}`} tone="red" />
               <ReportMetric label="部门调整" value={report.summary.departmentChanged} tone="amber" />
               <ReportMetric label="需要关注" value={report.summary.alertCount} tone={report.summary.alertCount > 0 ? 'amber' : 'default'} />
@@ -76,7 +77,7 @@ export default function OrganizationReport() {
           <section className="surface overflow-hidden">
             <div className="px-5 py-4 border-b divider"><h2 className="section-title">人员与组织变化明细</h2></div>
             <div className="grid lg:grid-cols-2">
-              <ReportSection title="新增人员" count={report.addedPersons.length} changes={report.addedPersons} empty="本周期暂无新增人员" tone="green" onPerson={setSelectedPerson} />
+              <ReportSection title="入职人员" count={report.addedPersons.length} changes={report.addedPersons} empty="本周期暂无入职人员" tone="green" onPerson={setSelectedPerson} />
               <ReportSection title="离职人员" count={report.removedPersons.length} changes={report.removedPersons} empty="本周期暂无离职人员" tone="red" onPerson={setSelectedPerson} />
               <ReportSection title="部门变动" count={report.departmentChanges.length} changes={report.departmentChanges} empty="本周期暂无部门变动" tone="primary" onPerson={setSelectedPerson} />
               <ReportSection title="职位变动" count={report.titleChanges.length} changes={report.titleChanges} empty="本周期暂无职位变动" tone="amber" onPerson={setSelectedPerson} />
@@ -90,7 +91,7 @@ export default function OrganizationReport() {
                 {report.volatileDepartments.map((department) => (
                   <div key={department.deptId} className="px-5 py-3 grid grid-cols-[minmax(160px,1fr)_80px_80px_80px_100px] items-center text-xs">
                     <span className="text-sm font-medium" style={{ color: 'var(--text-main)' }}>{department.deptName}</span>
-                    <span style={{ color: 'var(--success)' }}>新增 +{department.addedCount}</span>
+                    <span style={{ color: 'var(--success)' }}>入职 +{department.addedCount}</span>
                     <span style={{ color: 'var(--danger)' }}>离职 -{department.removedCount}</span>
                     <span className="muted">净 {signed(department.netChange)}</span>
                     <span className="text-right" style={{ color: 'var(--text-muted)' }}>{departmentObservationLabel(department)}</span>
@@ -117,7 +118,7 @@ function ReportSection({ title, count, changes, empty, tone, onPerson }: { title
   return (
     <div className="min-h-48 border-b lg:border-r divider">
       <div className="surface-subtle h-11 px-5 flex items-center justify-between"><div className="flex items-center gap-2"><span className="w-2 h-2 rounded-full" style={{ background: dotColor }} /><h3 className="text-xs font-medium" style={{ color: 'var(--text-main)' }}>{title}</h3></div><span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{count}</span></div>
-      {changes.length === 0 ? <p className="px-5 py-8 text-xs" style={{ color: 'var(--text-muted)' }}>{empty}</p> : <div className="divide-y" style={{ borderColor: 'var(--border)' }}>{changes.slice(0, 10).map((change) => <button key={change.id} onClick={() => onPerson(change.userId)} className="hover-surface w-full px-5 py-3 text-left"><div className="flex justify-between gap-3"><span className="text-xs font-medium" style={{ color: 'var(--text-main)' }}>{change.personName}</span><span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{formatDate(change.detectedAt)}</span></div><p className="mt-1 text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>{change.description}</p></button>)}</div>}
+      {changes.length === 0 ? <p className="px-5 py-8 text-xs" style={{ color: 'var(--text-muted)' }}>{empty}</p> : <div className="divide-y" style={{ borderColor: 'var(--border)' }}>{changes.slice(0, 10).map((change) => <button key={change.id} onClick={() => onPerson(change.userId)} className="hover-surface w-full px-5 py-3 text-left"><div className="flex justify-between gap-3"><span className="text-xs font-medium" style={{ color: 'var(--text-main)' }}>{change.personName}</span><span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{formatDate(change.detectedAt)}</span></div><p className="mt-1 text-[11px] truncate" style={{ color: 'var(--text-muted)' }} title={formatChangeDescription(change)}>{formatChangeDescription(change)}</p></button>)}</div>}
     </div>
   );
 }
@@ -130,11 +131,11 @@ function buildNarrative(report: OrganizationReportType) {
   const focusText = focusDepartments.length > 0
     ? `${focusDepartments.map((department) => `${department.deptName}离职 ${department.removedCount} 人、净变化 ${signed(department.netChange)}`).join('；')}，建议观察相关部门人员流动。`
     : '当前未发现需要重点观察的部门。';
-  return `${report.label}内，公司新增 ${report.summary.added} 人、离职 ${report.summary.removed} 人，${movement}。期间发生 ${report.summary.departmentChanged} 次部门调整和 ${report.summary.titleChanged} 次职位变化。${focusText}${report.summary.alertCount > 0 ? `系统识别到 ${report.summary.alertCount} 条需要管理层关注的组织信号。` : '整体组织运行平稳。'}`;
+  return `${report.label}内，公司入职 ${report.summary.added} 人、离职 ${report.summary.removed} 人，${movement}。期间发生 ${report.summary.departmentChanged} 次部门调整和 ${report.summary.titleChanged} 次职位变化。${focusText}${report.summary.alertCount > 0 ? `系统识别到 ${report.summary.alertCount} 条需要管理层关注的组织信号。` : '整体组织运行平稳。'}`;
 }
 
 function buildCopyText(report: OrganizationReportType) {
-  return [`【${report.label}组织摘要】`, buildNarrative(report), '', `当前人数：${report.summary.currentPersons}`, `一级部门：${report.summary.currentDepartments}`, `新增：${report.summary.added}`, `离职：${report.summary.removed}`, `净变化：${signed(report.summary.netChange)}`, '', ...report.alerts.slice(0, 5).map((alert) => `关注：${formatAlertText(alert)}`)].join('\n');
+  return [`【${report.label}组织摘要】`, buildNarrative(report), '', `当前人数：${report.summary.currentPersons}`, `一级部门：${report.summary.currentDepartments}`, `入职：${report.summary.added}`, `离职：${report.summary.removed}`, `净变化：${signed(report.summary.netChange)}`, '', ...report.alerts.slice(0, 5).map((alert) => `关注：${formatAlertText(alert)}`)].join('\n');
 }
 
 function departmentObservationLabel(department: OrganizationReportType['volatileDepartments'][number]) {
@@ -147,7 +148,7 @@ function departmentObservationLabel(department: OrganizationReportType['volatile
 function formatAlertText(alert: OrganizationReportType['alerts'][number]) {
   const prefix = alert.title ? `${alert.title}：` : '';
   const dept = alert.deptName ? `（${alert.deptName}）` : '';
-  if (alert.personName) return `${prefix}${alert.personName}${dept} 已从通讯录中移除`;
+  if (alert.personName && alert.id.startsWith('person_removed_')) return `${prefix}${alert.personName}${dept} 已离职`;
   return `${prefix}${alert.reason}`;
 }
 

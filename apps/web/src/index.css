@@ -406,8 +406,8 @@ body {
     backdrop-filter: blur(2px);
   }
 
-  .sync-scanning [style*="var(--surface)"],
-  .sync-scanning [style*="var(--surface-subtle)"] {
+  .sync-scanning [style*="var(--surface)"]:not(.person-profile, .person-profile *),
+  .sync-scanning [style*="var(--surface-subtle)"]:not(.person-profile, .person-profile *) {
     background: color-mix(in srgb, var(--surface) 38%, transparent) !important;
   }
 

@@ -1,10 +1,9 @@
 import { Router } from 'express';
 import {
-  isSyncRunning,
+  getActiveSyncStatus,
   runSync,
   SyncAlreadyRunningError,
   type SyncResult,
-  type SyncProgress,
 } from '../services/syncService.js';
 import { getDb } from '../db/connection.js';
 import { summarizeSyncError } from '../services/syncStatusService.js';
@@ -25,7 +24,7 @@ interface SyncStatus {
   result: SyncResult | null;
 }
 
-let currentSyncStatus: SyncStatus = {
+const idleSyncStatus: SyncStatus = {
   status: 'idle',
   syncRunId: null,
   stageIndex: 0,
@@ -39,105 +38,24 @@ let currentSyncStatus: SyncStatus = {
   result: null,
 };
 
-function applyProgress(progress: SyncProgress) {
-  currentSyncStatus = {
-    ...currentSyncStatus,
-    status: 'running',
-    syncRunId: progress.syncRunId,
-    stageIndex: progress.stageIndex,
-    stageTotal: progress.stageTotal,
-    stage: progress.stage,
-    message: progress.message,
-    updatedAt: progress.updatedAt,
-  };
-}
-
-router.post('/sync', async (_req, res) => {
-  if (currentSyncStatus.status === 'running' || isSyncRunning()) {
-    if (currentSyncStatus.status !== 'running') {
-      currentSyncStatus = {
-        status: 'running',
-        syncRunId: null,
-        stageIndex: 0,
-        stageTotal: 5,
-        stage: '同步中',
-        message: '已有同步任务正在运行',
-        startedAt: null,
-        finishedAt: null,
-        updatedAt: new Date().toISOString(),
-        errorMessage: null,
-        result: null,
-      };
-    }
-    res.json(currentSyncStatus);
+router.post('/sync', (_req, res) => {
+  const activeStatus = getActiveSyncStatus();
+  if (activeStatus) {
+    res.json(activeStatus);
     return;
   }
 
-  const startedAt = new Date().toISOString();
-  currentSyncStatus = {
-    status: 'running',
-    syncRunId: null,
-    stageIndex: 0,
-    stageTotal: 5,
-    stage: '准备同步',
-    message: '正在创建同步任务',
-    startedAt,
-    finishedAt: null,
-    updatedAt: startedAt,
-    errorMessage: null,
-    result: null,
-  };
+  runSync().catch((err) => {
+    if (!(err instanceof SyncAlreadyRunningError)) {
+      console.error('[sync] 手动同步失败:', summarizeSyncError(err));
+    }
+  });
 
-  runSync(applyProgress)
-    .then((result) => {
-      const finishedAt = new Date().toISOString();
-      currentSyncStatus = {
-        ...currentSyncStatus,
-        status: 'success',
-        syncRunId: result.syncRunId,
-        stageIndex: 5,
-        stageTotal: 5,
-        stage: '同步完成',
-        message: `已同步 ${result.totalDepartments} 个部门分组、${result.totalPersons} 个人员`,
-        finishedAt,
-        updatedAt: finishedAt,
-        errorMessage: null,
-        result,
-      };
-    })
-    .catch((err) => {
-      if (err instanceof SyncAlreadyRunningError) {
-        currentSyncStatus = {
-          ...currentSyncStatus,
-          status: 'running',
-          message: err.message,
-          updatedAt: new Date().toISOString(),
-          errorMessage: null,
-        };
-        return;
-      }
-
-      const finishedAt = new Date().toISOString();
-      currentSyncStatus = {
-        ...currentSyncStatus,
-        status: 'failed',
-        finishedAt,
-        updatedAt: finishedAt,
-        errorMessage: String(err),
-        message: '同步失败',
-      };
-    });
-
-  res.status(202).json(currentSyncStatus);
+  res.status(202).json(getActiveSyncStatus() || readPersistedSyncStatus());
 });
 
 router.get('/sync/status', (_req, res) => {
-  if (currentSyncStatus.status === 'running' || isSyncRunning()) {
-    res.json(currentSyncStatus);
-    return;
-  }
-
-  res.json(readPersistedSyncStatus());
+  res.json(getActiveSyncStatus() || readPersistedSyncStatus());
 });
 
 router.get('/sync/logs', (req, res) => {
@@ -167,7 +85,7 @@ function readPersistedSyncStatus(): SyncStatus {
   const db = getDb();
   const latest = db.prepare('SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT 1').get() as SyncLogRow | undefined;
 
-  if (!latest) return currentSyncStatus;
+  if (!latest) return idleSyncStatus;
 
   if (latest.status === 'failed') {
     return {
@@ -212,7 +130,7 @@ function readPersistedSyncStatus(): SyncStatus {
     };
   }
 
-  return currentSyncStatus;
+  return idleSyncStatus;
 }
 
 interface SyncLogRow {
