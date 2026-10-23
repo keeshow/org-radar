@@ -74,7 +74,7 @@ export default function Changes() {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_150px_180px_150px_150px] gap-2">
           <label className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4" style={{ color: 'var(--text-muted)' }} />
-            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索人员姓名" className="control w-full h-9 pl-9 pr-3 text-sm" />
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索姓名或拼音首字母" className="control w-full h-9 pl-9 pr-3 text-sm" />
           </label>
           <label className="relative">
             <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />

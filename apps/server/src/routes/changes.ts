@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { getDb } from '../db/connection.js';
 import { getDescendantDepartmentIds } from '../services/departmentGroupService.js';
+import { normalizeNameSearch } from '../services/nameSearch.js';
 
 const router = Router();
 
@@ -26,9 +27,11 @@ router.get('/changes', (req, res) => {
     params.push(endDate);
   }
 
-  if (search) {
-    sql += ' AND person_name LIKE ?';
-    params.push(`%${search}%`);
+  const nameSearch = normalizeNameSearch(search || '');
+  if (nameSearch) {
+    // Apply the same strict name matching before both counting and pagination.
+    sql += ' AND name_matches(person_name, ?) = 1';
+    params.push(nameSearch);
   }
 
   if (deptId) {
