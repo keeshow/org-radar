@@ -40,6 +40,8 @@ export default function SmoothTrendChart({
   const rawId = useId();
   const gradientId = `smooth-trend-${rawId.replace(/:/g, '')}`;
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ startClientX: number; startView: { start: number; end: number } } | null>(null);
+  const [dragging, setDragging] = useState(false);
   const base = points.slice(-maxPoints).filter((point) => Number.isFinite(point.value));
   const total = base.length;
   // Zoom window in index space: [viewStart, viewEnd], floats allowed.
@@ -62,7 +64,7 @@ export default function SmoothTrendChart({
       // 0 or 1, so that edge stays pinned and zooming goes single-sided
       // instead of pushing the pointed edge point out of view.
       const plotLeft = compact ? 3 : 4;
-      const plotRight = compact ? 82 : 88;
+      const plotRight = compact ? 82 : 97;
       const mousePct = ((event.clientX - rect.left) / rect.width) * 100;
       const frac = clamp((mousePct - plotLeft) / (plotRight - plotLeft), 0, 1);
       const factor = event.deltaY < 0 ? 0.8 : 1.25;
@@ -97,7 +99,7 @@ export default function SmoothTrendChart({
   const max = Math.max(...visible.map((point) => point.value));
   const range = Math.max(1, max - min);
   const left = compact ? 3 : 4;
-  const right = compact ? 82 : 88;
+  const right = compact ? 82 : 97;
   const top = compact ? 18 : 16;
   const bottom = compact ? 78 : 82;
   const coordinates = visible.map((point, i) => {
@@ -121,21 +123,34 @@ export default function SmoothTrendChart({
       <div
         ref={containerRef}
         className={`relative ${heightClassName}`}
-        style={zoomable ? { cursor: zoomed ? 'zoom-out' : 'zoom-in' } : undefined}
-        title={zoomable ? '滚轮缩放（以鼠标位置为中心），双击重置' : undefined}
+        style={zoomable ? { cursor: dragging ? 'grabbing' : zoomed ? 'grab' : 'zoom-in', userSelect: 'none' } : undefined}
         onDoubleClick={() => {
           if (!zoomable) return;
           setView({ start: 0, end: Math.max(0, total - 1) });
         }}
+        onMouseDown={(event) => {
+          if (!zoomable || !zoomed) return;
+          dragRef.current = { startClientX: event.clientX, startView: view };
+          setDragging(true);
+        }}
         onMouseMove={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
+          if (dragRef.current) {
+            const plotWidthPx = rect.width * ((right - left) / 100);
+            const deltaIndex = ((dragRef.current.startClientX - event.clientX) / plotWidthPx) * span;
+            const maxStart = Math.max(0, total - 1 - span);
+            const start = clamp(dragRef.current.startView.start + deltaIndex, 0, maxStart);
+            setView({ start, end: start + span });
+            return;
+          }
           const x = ((event.clientX - rect.left) / rect.width) * 100;
           const nearest = coordinates.reduce((best, point, index) => (
             Math.abs(point.x - x) < Math.abs(coordinates[best].x - x) ? index : best
           ), 0);
           setHoveredIndex(nearest);
         }}
-        onMouseLeave={() => setHoveredIndex(null)}
+        onMouseUp={() => { dragRef.current = null; setDragging(false); }}
+        onMouseLeave={() => { dragRef.current = null; setDragging(false); setHoveredIndex(null); }}
       >
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" role="img" aria-label={ariaLabel}>
           <defs>
@@ -184,7 +199,8 @@ export default function SmoothTrendChart({
           <div
             className={`pointer-events-none absolute rounded-md border shadow-sm ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-1 text-[10px]'}`}
             style={{
-              left: `${clamp(current.x + 1.6, 0, compact ? 84 : 90)}%`,
+              left: `${current.x > 86 ? current.x - 1.6 : clamp(current.x + 1.6, 0, compact ? 84 : 90)}%`,
+              transform: current.x > 86 ? 'translateX(-100%)' : undefined,
               top: `${clamp(current.y - (compact ? 6 : 5), 4, compact ? 72 : 76)}%`,
               background: 'color-mix(in srgb, var(--surface) 94%, transparent)',
               borderColor: 'var(--primary-border)',
@@ -228,11 +244,6 @@ export default function SmoothTrendChart({
             </span>
           );
         })}
-        {zoomable && (
-          <span className="absolute right-0 top-1 whitespace-nowrap">
-            {zoomed ? '双击重置' : '滚轮缩放'}
-          </span>
-        )}
       </div>
     </div>
   );
