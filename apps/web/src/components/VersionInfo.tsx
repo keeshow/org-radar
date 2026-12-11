@@ -49,13 +49,9 @@ export default function VersionInfo() {
                     </span>
                     <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{entry.date}</span>
                   </div>
-                  {entry.changes ? (
-                    <ul className="text-xs muted list-disc pl-4 space-y-0.5">
-                      {entry.changes.map((change) => <li key={change}>{change}</li>)}
-                    </ul>
-                  ) : (
-                    <p className="text-xs muted">{entry.summary}</p>
-                  )}
+                  <ul className="text-xs muted list-disc pl-4 space-y-0.5">
+                    {(entry.changes ?? (entry.summary ? [entry.summary] : [])).map((change) => <li key={change}>{change}</li>)}
+                  </ul>
                 </div>
               ))}
             </div>
