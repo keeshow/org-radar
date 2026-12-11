@@ -57,7 +57,14 @@ export default function SmoothTrendChart({
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
       const rect = el.getBoundingClientRect();
-      const frac = clamp((event.clientX - rect.left) / rect.width, 0, 1);
+      // Map mouse position onto the plot area (left..right in % of the
+      // container), not the full container width. At the edges frac hits
+      // 0 or 1, so that edge stays pinned and zooming goes single-sided
+      // instead of pushing the pointed edge point out of view.
+      const plotLeft = compact ? 3 : 4;
+      const plotRight = compact ? 82 : 88;
+      const mousePct = ((event.clientX - rect.left) / rect.width) * 100;
+      const frac = clamp((mousePct - plotLeft) / (plotRight - plotLeft), 0, 1);
       const factor = event.deltaY < 0 ? 0.8 : 1.25;
       setView((prev) => {
         const span = prev.end - prev.start;
@@ -74,7 +81,7 @@ export default function SmoothTrendChart({
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [zoomable, total]);
+  }, [zoomable, total, compact]);
 
   if (total === 0) {
     return <div className={`${heightClassName} flex items-center justify-center text-sm`} style={{ color: 'var(--text-muted)' }}>{emptyText}</div>;
