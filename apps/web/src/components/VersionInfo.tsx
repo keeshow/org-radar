@@ -2,9 +2,17 @@ import { useState } from 'react';
 import changelog from '../changelog.json';
 import { X } from 'lucide-react';
 
+interface ChangelogEntry {
+  version: string;
+  date: string;
+  summary?: string;
+  changes?: string[];
+}
+
 export default function VersionInfo() {
   const [open, setOpen] = useState(false);
-  const latest = changelog[0];
+  const entries = changelog as ChangelogEntry[];
+  const latest = entries[0];
 
   return (
     <span className="relative inline-block">
@@ -33,7 +41,7 @@ export default function VersionInfo() {
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-4 space-y-3" style={{ scrollbarGutter: 'stable' }}>
-              {changelog.map((entry) => (
+              {entries.map((entry) => (
                 <div key={entry.version}>
                   <div className="flex items-center gap-2 mb-1">
                     <span className="status-pill status-primary font-bold">
@@ -41,7 +49,13 @@ export default function VersionInfo() {
                     </span>
                     <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{entry.date}</span>
                   </div>
-                  <p className="text-xs muted">{entry.summary}</p>
+                  {entry.changes ? (
+                    <ul className="text-xs muted list-disc pl-4 space-y-0.5">
+                      {entry.changes.map((change) => <li key={change}>{change}</li>)}
+                    </ul>
+                  ) : (
+                    <p className="text-xs muted">{entry.summary}</p>
+                  )}
                 </div>
               ))}
             </div>
