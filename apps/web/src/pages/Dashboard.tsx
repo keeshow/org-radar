@@ -123,6 +123,7 @@ export default function Dashboard() {
             <SmoothTrendChart
               points={health.trend.map((point) => ({ label: shortDate(point.syncedAt), tooltipLabel: formatEventTime(point.syncedAt), value: point.totalPersons }))}
               maxPoints={health.trend.length}
+              zoomable
               ariaLabel="组织人数趋势图"
             />
           </div>

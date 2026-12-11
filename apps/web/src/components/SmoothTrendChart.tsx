@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 export interface SmoothTrendPoint {
   label: string;
@@ -22,7 +22,10 @@ interface SmoothTrendChartProps {
   emptyText?: string;
   ariaLabel?: string;
   compact?: boolean;
+  zoomable?: boolean;
 }
+
+const MIN_SPAN = 4;
 
 export default function SmoothTrendChart({
   points,
@@ -31,15 +34,57 @@ export default function SmoothTrendChart({
   emptyText = '暂无趋势数据',
   ariaLabel = '人数趋势图',
   compact = false,
+  zoomable = false,
 }: SmoothTrendChartProps) {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const rawId = useId();
   const gradientId = `smooth-trend-${rawId.replace(/:/g, '')}`;
-  const visible = points.slice(-maxPoints).filter((point) => Number.isFinite(point.value));
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const base = points.slice(-maxPoints).filter((point) => Number.isFinite(point.value));
+  const total = base.length;
+  // Zoom window in index space: [viewStart, viewEnd], floats allowed.
+  const [view, setView] = useState<{ start: number; end: number }>({ start: 0, end: Math.max(0, total - 1) });
 
-  if (visible.length === 0) {
+  useEffect(() => {
+    setView({ start: 0, end: Math.max(0, total - 1) });
+    setHoveredIndex(null);
+  }, [total]);
+
+  useEffect(() => {
+    if (!zoomable) return;
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const frac = clamp((event.clientX - rect.left) / rect.width, 0, 1);
+      const factor = event.deltaY < 0 ? 0.8 : 1.25;
+      setView((prev) => {
+        const span = prev.end - prev.start;
+        const maxSpan = Math.max(0, total - 1);
+        const nextSpan = clamp(span * factor, Math.min(MIN_SPAN, maxSpan), maxSpan);
+        const anchor = prev.start + frac * span;
+        let start = anchor - frac * nextSpan;
+        let end = start + nextSpan;
+        if (start < 0) { end -= start; start = 0; }
+        if (end > maxSpan) { start -= end - maxSpan; end = maxSpan; }
+        start = Math.max(0, start);
+        return { start, end };
+      });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [zoomable, total]);
+
+  if (total === 0) {
     return <div className={`${heightClassName} flex items-center justify-center text-sm`} style={{ color: 'var(--text-muted)' }}>{emptyText}</div>;
   }
+
+  const span = Math.max(0.0001, view.end - view.start);
+  const firstIdx = Math.max(0, Math.floor(view.start));
+  const lastIdx = Math.min(total - 1, Math.ceil(view.end));
+  const visible = base.slice(firstIdx, lastIdx + 1);
+  const zoomed = view.start > 0.01 || view.end < total - 1.01;
 
   const min = Math.min(...visible.map((point) => point.value));
   const max = Math.max(...visible.map((point) => point.value));
@@ -48,10 +93,12 @@ export default function SmoothTrendChart({
   const right = compact ? 82 : 88;
   const top = compact ? 18 : 16;
   const bottom = compact ? 78 : 82;
-  const coordinates = visible.map((point, index) => {
-    const x = visible.length === 1 ? 50 : left + (index / (visible.length - 1)) * (right - left);
+  const coordinates = visible.map((point, i) => {
+    const index = firstIdx + i;
+    const frac = total === 1 ? 0.5 : (index - view.start) / span;
+    const x = left + frac * (right - left);
     const y = bottom - ((point.value - min) / range) * (bottom - top);
-    return { x, y, value: point.value, label: point.label };
+    return { x, y, value: point.value, label: point.label, index };
   });
   const path = smoothPath(coordinates);
   const area = `${path} L ${coordinates[coordinates.length - 1].x},${bottom} L ${coordinates[0].x},${bottom} Z`;
@@ -65,7 +112,14 @@ export default function SmoothTrendChart({
   return (
     <div>
       <div
+        ref={containerRef}
         className={`relative ${heightClassName}`}
+        style={zoomable ? { cursor: zoomed ? 'zoom-out' : 'zoom-in' } : undefined}
+        title={zoomable ? '滚轮缩放（以鼠标位置为中心），双击重置' : undefined}
+        onDoubleClick={() => {
+          if (!zoomable) return;
+          setView({ start: 0, end: Math.max(0, total - 1) });
+        }}
         onMouseMove={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           const x = ((event.clientX - rect.left) / rect.width) * 100;
@@ -167,6 +221,11 @@ export default function SmoothTrendChart({
             </span>
           );
         })}
+        {zoomable && (
+          <span className="absolute right-0 top-1 whitespace-nowrap">
+            {zoomed ? '双击重置' : '滚轮缩放'}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -214,9 +273,13 @@ function smoothPath(points: Array<{ x: number; y: number }>) {
     const p2 = points[index + 1];
     const p3 = points[index + 2] || p2;
     const cp1x = p1.x + (p2.x - p0.x) / 6;
-    const cp1y = p1.y + (p2.y - p0.y) / 6;
     const cp2x = p2.x - (p3.x - p1.x) / 6;
-    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    // Clamp control-point y to the segment's own range so the curve
+    // cannot overshoot into spikes beyond the data.
+    const yLo = Math.min(p1.y, p2.y);
+    const yHi = Math.max(p1.y, p2.y);
+    const cp1y = clamp(p1.y + (p2.y - p0.y) / 6, yLo, yHi);
+    const cp2y = clamp(p2.y - (p3.y - p1.y) / 6, yLo, yHi);
     path += ` C ${cp1x},${cp1y} ${cp2x},${cp2y} ${p2.x},${p2.y}`;
   }
   return path;
