@@ -411,6 +411,18 @@ body {
     background: color-mix(in srgb, var(--surface) 38%, transparent) !important;
   }
 
+  /* Changelog modal stays opaque while scanning */
+  .sync-scanning .surface.changelog-modal {
+    background: var(--surface);
+    backdrop-filter: none;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
+  .sync-scanning .changelog-modal .status-primary {
+    background: var(--primary-soft);
+    backdrop-filter: none;
+  }
+
   .sync-scanning header {
     background: color-mix(in srgb, var(--bg) 62%, transparent) !important;
     backdrop-filter: blur(8px);

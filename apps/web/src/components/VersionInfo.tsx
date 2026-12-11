@@ -27,7 +27,7 @@ export default function VersionInfo() {
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
           <div className="absolute inset-0 bg-black/20 dark:bg-black/50" onClick={() => setOpen(false)} />
-          <div className="surface relative flex h-[500px] max-h-[calc(100vh-32px)] w-[390px] max-w-[calc(100vw-32px)] flex-col overflow-hidden text-left">
+          <div className="surface changelog-modal relative flex h-[500px] max-h-[calc(100vh-32px)] w-[390px] max-w-[calc(100vw-32px)] flex-col overflow-hidden text-left">
             <div className="shrink-0 px-5 py-3 border-b divider flex items-center justify-between">
               <h4 className="section-title">更新日志</h4>
               <button
